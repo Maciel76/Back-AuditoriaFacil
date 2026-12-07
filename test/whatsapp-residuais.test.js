@@ -29,7 +29,10 @@ test("WhatsApp: configuração, PDF de residuais, compatibilidade com imagens e 
     promise.lean = async () => conexao.toObject();
     return promise;
   });
-  t.mock.method(WhatsappConexao, "updateOne", async (_filtro, update) => { gravacoes.push(update); });
+  t.mock.method(WhatsappConexao, "updateOne", async (_filtro, update) => {
+    gravacoes.push(update);
+    if (update.$set?.ultimoEnvio) conexao.set("ultimoEnvio", update.$set.ultimoEnvio);
+  });
   t.mock.method(Usuario, "findById", async (id) => ({ ativo: true, role: id === "colaborador" ? "COLABORADOR" : "STORE_ADMIN", loja }));
   const query = (valor) => ({ select() { return this; }, lean: async () => valor });
   t.mock.method(Loja, "findById", () => query({ nome: "Loja de teste" }));
@@ -117,6 +120,9 @@ test("WhatsApp: configuração, PDF de residuais, compatibilidade com imagens e 
     assert.equal(enviados.filter((item) => item.mensagem.image).length, 2);
     assert.equal(enviados.filter((item) => item.mensagem.document).length, 1);
     assert.equal(result.resultados.find((item) => !item.ok).painel, "residuais");
+    const ficha = await (await request("/conexao")).json();
+    assert.equal(ficha.ultimoEnvio.totalFalhas, 1);
+    assert.equal(ficha.ultimoEnvio.resultados.find((r) => !r.ok).erro, "Grupo recusou o PDF");
     recusarDocumento = false;
     conexao.compartilhamentoAuto.grupos.splice(1);
   });
@@ -125,6 +131,17 @@ test("WhatsApp: configuração, PDF de residuais, compatibilidade com imagens e 
     const fd = form(); fd.append("teste", "true");
     const result = await (await request("/compartilhar", fd)).json();
     assert.equal(result.enviado, true); assert.equal(result.totalEnviados, 1);
+  });
+  await t.test("tentativa sem nenhuma entrega também fica registrada com o erro", async () => {
+    recusarDocumento = true;
+    const fd = form(); fd.append("teste", "true");
+    const resultado = await (await request("/compartilhar", fd)).json();
+    assert.equal(resultado.enviado, false);
+    const ficha = await (await request("/conexao")).json();
+    assert.equal(ficha.ultimoEnvio.totalEnviados, 0);
+    assert.equal(ficha.ultimoEnvio.totalFalhas, 1);
+    assert.equal(ficha.ultimoEnvio.resultados[0].ok, false);
+    recusarDocumento = false;
   });
   await t.test("documentos só podem ir para grupos e precisam de assinatura PDF", async () => {
     await assert.rejects(sessao.enviarDocumentoParaGrupo("5511999999999@s.whatsapp.net", pdf), /grupo/);

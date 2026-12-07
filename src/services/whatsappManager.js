@@ -6,6 +6,7 @@ import {
   SESSOES_DIR,
 } from "./whatsappService.js";
 import { WhatsappConexao, STATUS_CONEXAO } from "../models/WhatsappConexao.js";
+import { WhatsappGrupo } from "../models/WhatsappGrupo.js";
 
 /**
  * Sessões vivas em memória, uma por loja (chave = lojaId em string).
@@ -26,62 +27,123 @@ export function obterSessaoConectada(lojaId) {
   return sessao?.conectado ? sessao : null;
 }
 
+function pastaDaSessao(lojaId) {
+  return path.join(SESSOES_DIR, String(lojaId));
+}
+
+/**
+ * Existe pareamento salvo em disco para esta loja?
+ *
+ * A tela usa isso para saber se o próximo clique vai reconectar sozinho ou
+ * pedir QR — e para continuar oferecendo "Desvincular" mesmo quando nenhuma
+ * sessão está viva na memória (depois de um restart, por exemplo).
+ */
+export function temPareamentoSalvo(lojaId) {
+  try {
+    return fs.existsSync(path.join(pastaDaSessao(lojaId), "creds.json"));
+  } catch {
+    return false;
+  }
+}
+
+function apagarPastaDaSessao(lojaId) {
+  const dir = pastaDaSessao(lojaId);
+  try {
+    if (fs.existsSync(dir)) {
+      fs.rmSync(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 3,
+        retryDelay: 150,
+      });
+    }
+  } catch (err) {
+    console.warn(
+      `[WA ${lojaId}] não foi possível apagar a pasta da sessão: ${err.message}`,
+    );
+  }
+}
+
 /**
  * Devolve a sessão da loja, criando (e inicializando) se ainda não existir.
- * `forcarNovoQr` derruba a sessão atual e começa um pareamento do zero.
+ *
+ * `forcarNovoQr` descarta o pareamento salvo e começa do zero. Sem ele, uma
+ * sessão que existe mas NÃO está conectada é reiniciada: é o que faz os botões
+ * "Conectar" e "Gerar novo QR" responderem sempre. Antes, bastava um socket
+ * morto pendurado no objeto para o clique não produzir QR nenhum.
  */
 export async function garantirSessao(lojaId, { forcarNovoQr = false } = {}) {
   const chave = String(lojaId);
   let sessao = sessoes.get(chave);
 
   if (sessao && forcarNovoQr) {
-    await sessao.disconnect().catch(() => {});
-    sessao.limparSessaoLocal();
+    await sessao.disconnect().catch((err) =>
+      console.warn(`[WA ${chave}] erro ao encerrar antes do novo QR: ${err.message}`),
+    );
     sessoes.delete(chave);
     sessao = null;
   }
 
+  if (forcarNovoQr) apagarPastaDaSessao(chave);
+
   if (!sessao) {
     sessao = new WhatsappLojaService(chave);
     sessoes.set(chave, sessao);
-    await sessao.initialize();
+    try {
+      await sessao.initialize();
+    } catch (err) {
+      // Sessão que nem conseguiu subir não pode ficar no mapa: ela bloquearia
+      // a próxima tentativa do usuário.
+      sessoes.delete(chave);
+      throw err;
+    }
     return sessao;
   }
 
-  // Sessão existe mas o socket morreu (queda, restart parcial): reabre.
-  if (!sessao.conectado && !sessao.socket) {
-    await sessao.initialize();
-  }
+  if (sessao.conectado) return sessao;
 
+  await sessao.reiniciar();
   return sessao;
 }
 
+/** Fecha o socket da loja mantendo o pareamento. Nunca deixa sessão travada. */
 export async function desconectarSessao(lojaId) {
   const chave = String(lojaId);
   const sessao = sessoes.get(chave);
-  if (!sessao) {
-    await WhatsappConexao.updateOne(
-      { loja: chave },
-      { $set: { status: STATUS_CONEXAO.DESCONECTADO, qrCode: null } },
-    ).catch(() => {});
+  // Sai do mapa primeiro: mesmo que o encerramento dê errado, o próximo
+  // "Conectar" começa de um objeto limpo em vez de bater no socket quebrado.
+  sessoes.delete(chave);
+
+  if (sessao) {
+    await sessao.disconnect().catch((err) =>
+      console.warn(`[WA ${chave}] desconexão não terminou limpa: ${err.message}`),
+    );
     return;
   }
-  await sessao.disconnect();
-  sessoes.delete(chave);
+
+  await WhatsappConexao.updateOne(
+    { loja: chave },
+    { $set: { status: STATUS_CONEXAO.DESCONECTADO, qrCode: null, ultimoErro: "" } },
+  ).catch(() => {});
 }
 
+/** Desvincula o número: logout no celular, sessão apagada e ficha limpa. */
 export async function encerrarSessao(lojaId) {
   const chave = String(lojaId);
   const sessao = sessoes.get(chave);
+  sessoes.delete(chave);
+
   if (sessao) {
-    await sessao.logout();
-    sessoes.delete(chave);
-    return;
+    await sessao.logout().catch((err) =>
+      console.warn(`[WA ${chave}] desvinculação não terminou limpa: ${err.message}`),
+    );
   }
 
-  // Sem sessão viva ainda dá para limpar o que ficou em disco e no banco.
-  const dir = path.join(SESSOES_DIR, chave);
-  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  // Confere o disco mesmo quando havia sessão viva: se o logout não conseguiu
+  // apagar (arquivo em uso, por exemplo), o creds.json que sobra reconectaria
+  // sozinho no próximo boot e o número voltaria "do nada".
+  apagarPastaDaSessao(chave);
+
   await WhatsappConexao.updateOne(
     { loja: chave },
     {
@@ -89,9 +151,11 @@ export async function encerrarSessao(lojaId) {
         status: STATUS_CONEXAO.DESCONECTADO,
         qrCode: null,
         phoneNumber: "",
+        ultimoErro: "",
       },
     },
   ).catch(() => {});
+  await WhatsappGrupo.deleteMany({ loja: chave }).catch(() => {});
 }
 
 const ARQUIVO_TRAVA = path.join(SESSOES_DIR, ".restauracao.lock");

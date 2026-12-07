@@ -183,7 +183,7 @@ router.get(
     const skip = (Number(page) - 1) * Number(limit);
     const [items, total] = await Promise.all([
       Auditoria.find(q)
-        .sort({ data: -1, createdAt: -1 })
+        .sort({ data: -1, createdAt: -1, _id: -1 })
         .skip(skip)
         .limit(Number(limit))
         .lean(),
@@ -308,13 +308,20 @@ router.get(
   exigirEscopoLoja,
   asyncHandler(async (req, res) => {
     const auditoriaId = normalizarAuditoriaId(req.params.id);
-    const { situacao, conforme, page = 1, limit = 100, q } = req.query;
-    const auditoria = await Auditoria.findOne({
+    const { situacao, conforme, page = 1, limit = 100, q, versao } = req.query;
+    const escopo = {
       _id: auditoriaId,
       loja: req.escopoLojaId,
-    }).lean();
+    };
+    const auditoria = await Auditoria.findOne(escopo).lean();
     if (!auditoria) throw httpError(404, "Auditoria não encontrada");
     const filtro = { auditoria: auditoria._id };
+    if (versao !== undefined) {
+      if (auditoria.status !== "CONCLUIDA" || auditoria.excluida || auditoria.updatedAt?.toISOString() !== versao) {
+        throw httpError(409, "A auditoria mudou durante a leitura. Consulte a versão atual.");
+      }
+      Object.assign(filtro, { loja: auditoria.loja, tipo: auditoria.tipo, cancelada: { $ne: true } });
+    }
     if (situacao) filtro.situacao = situacao;
     if (conforme === "true") filtro.conforme = true;
     if (conforme === "false") filtro.conforme = false;
@@ -326,9 +333,14 @@ router.get(
       ];
     const skip = (Number(page) - 1) * Number(limit);
     const [items, total] = await Promise.all([
-      AuditItem.find(filtro).skip(skip).limit(Number(limit)).lean(),
+      AuditItem.find(filtro).sort({ _id: 1 }).skip(skip).limit(Number(limit)).lean(),
       AuditItem.countDocuments(filtro),
     ]);
+    if (versao !== undefined && !(await Auditoria.exists({
+      ...escopo, status: "CONCLUIDA", excluida: { $ne: true }, updatedAt: auditoria.updatedAt,
+    }))) {
+      throw httpError(409, "A auditoria mudou durante a leitura. Consulte a versão atual.");
+    }
     res.json({ items, total, page: Number(page), limit: Number(limit) });
   }),
 );

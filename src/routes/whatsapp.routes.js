@@ -22,6 +22,7 @@ import {
   obterSessao,
   desconectarSessao,
   encerrarSessao,
+  temPareamentoSalvo,
 } from "../services/whatsappManager.js";
 import {
   compartilharPaineis,
@@ -53,17 +54,24 @@ async function fichaDaLoja(lojaId) {
 function projetarConexao(conexao, sessao) {
   const emMemoria = sessao?.getStatus() || null;
   const status = emMemoria ? emMemoria.status : STATUS_CONEXAO.DESCONECTADO;
+  const qrCode =
+    status === STATUS_CONEXAO.CONECTANDO ? emMemoria?.qrCode || null : null;
 
   const ultimo = conexao.ultimoEnvio;
 
   return {
     status,
-    qrCode: status === STATUS_CONEXAO.CONECTANDO ? emMemoria?.qrCode || null : null,
+    qrCode,
+    // "Já tem código para ler" e "ainda preparando a conexão" são esperas
+    // diferentes para quem está olhando a tela, e precisam de aviso diferente.
+    aguardandoLeitura: !!qrCode,
     ultimoEnvio: ultimo?.paineis?.length
       ? {
           em: ultimo.em,
           contexto: ultimo.contexto || {},
           totalEnviados: ultimo.totalEnviados || 0,
+          totalFalhas: ultimo.totalFalhas || 0,
+          resultados: (ultimo.resultados || []).map((r) => ({ grupo: r.grupo, painel: r.painel, ok: r.ok, erro: r.erro })),
           paineis: (ultimo.paineis || []).map((p) => ({
             chave: p.chave,
             titulo: p.titulo,
@@ -73,8 +81,13 @@ function projetarConexao(conexao, sessao) {
       : null,
     phoneNumber: emMemoria?.phoneNumber || conexao.phoneNumber || "",
     ultimaConexaoEm: conexao.ultimaConexaoEm || null,
-    ultimoErro: conexao.ultimoErro || "",
-    temSessaoSalva: !!sessao?.temSessaoSalva,
+    // Com sessão viva, quem sabe o recado certo é a memória: a ficha pode
+    // ainda estar com o erro de uma tentativa que já foi superada.
+    ultimoErro: emMemoria ? emMemoria.ultimoErro || "" : conexao.ultimoErro || "",
+    // Vale o disco, não a memória: depois de um restart não há sessão viva,
+    // mas o pareamento continua salvo — e a tela precisa seguir oferecendo
+    // "Reconectar" e "Desvincular número".
+    temSessaoSalva: temPareamentoSalvo(conexao.loja),
     compartilhamentoAuto: {
       ativo: !!conexao.compartilhamentoAuto?.ativo,
       grupos: conexao.compartilhamentoAuto?.grupos || [],
@@ -117,15 +130,29 @@ router.post(
     const loja = await Loja.findById(req.escopoLojaId).select("nome").lean();
     if (!loja) throw httpError(404, "Loja não encontrada");
 
-    await fichaDaLoja(req.escopoLojaId);
+    const conexao = await fichaDaLoja(req.escopoLojaId);
     const forcarNovoQr = req.body?.novoPareamento === true;
 
-    const sessao = await garantirSessao(req.escopoLojaId, { forcarNovoQr });
+    let sessao;
+    try {
+      sessao = await garantirSessao(req.escopoLojaId, { forcarNovoQr });
+    } catch (err) {
+      // Falha ao subir o socket não pode virar erro genérico: a tela precisa
+      // dizer o motivo e o botão precisa continuar clicável.
+      throw httpError(
+        502,
+        `Não foi possível iniciar a conexão: ${err.message}`,
+      );
+    }
+
+    const estado = projetarConexao(conexao, sessao);
 
     res.json({
       mensagem:
-        "Conexão iniciada. Leia o QR Code no WhatsApp do celular da loja.",
-      ...sessao.getStatus(),
+        estado.temSessaoSalva && !estado.qrCode
+          ? "Reconectando com o pareamento já salvo desta loja — não é preciso ler o QR Code."
+          : "Conexão iniciada. Leia o QR Code no WhatsApp do celular da loja.",
+      ...estado,
     });
   }),
 );
@@ -134,7 +161,12 @@ router.post(
   "/conexao/desconectar",
   asyncHandler(async (req, res) => {
     await desconectarSessao(req.escopoLojaId);
-    res.json({ ok: true, status: STATUS_CONEXAO.DESCONECTADO });
+    const conexao = await fichaDaLoja(req.escopoLojaId);
+    res.json({
+      ok: true,
+      mensagem: "Conexão encerrada. O pareamento do número foi mantido.",
+      ...projetarConexao(conexao, obterSessao(req.escopoLojaId)),
+    });
   }),
 );
 
@@ -152,7 +184,13 @@ router.post(
       { loja: req.escopoLojaId },
       { $unset: { ultimoEnvio: "" } },
     );
-    res.json({ ok: true, status: STATUS_CONEXAO.DESCONECTADO });
+    const conexao = await fichaDaLoja(req.escopoLojaId);
+    res.json({
+      ok: true,
+      mensagem:
+        "Número desvinculado. Leia o QR Code outra vez para conectar de novo.",
+      ...projetarConexao(conexao, obterSessao(req.escopoLojaId)),
+    });
   }),
 );
 

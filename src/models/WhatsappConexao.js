@@ -92,6 +92,11 @@ const WhatsappConexaoSchema = new mongoose.Schema(
       },
       grupos: { type: [GrupoDestinoSchema], default: [] },
       totalEnviados: { type: Number, default: 0 },
+      totalFalhas: { type: Number, default: 0 },
+      resultados: {
+        type: [{ _id: false, grupo: String, painel: String, ok: Boolean, erro: String }],
+        default: [],
+      },
     },
 
     criadoPor: { type: mongoose.Schema.Types.ObjectId, ref: "Usuario" },

@@ -5,6 +5,7 @@ import customParseFormat from "dayjs/plugin/customParseFormat.js";
 dayjs.extend(customParseFormat);
 
 import { TIPOS_AUDITORIA } from "../models/Auditoria.js";
+import { normalizarSituacao, REGRAS } from "./regras.js";
 
 const FORMATOS_DATA = [
   "DD/MM/YYYY",
@@ -111,14 +112,16 @@ export function detectarTipo({
   const fN = (filename || "").toLowerCase();
   if (sN.includes("etiqueta") || fN.includes("etiqueta"))
     return TIPOS_AUDITORIA.ETIQUETA;
-  if (fN.includes("ruptura")) return TIPOS_AUDITORIA.RUPTURA;
-  if (sN.includes("presen")) return TIPOS_AUDITORIA.PRESENCA;
+  if (fN.includes("ruptura") || sN.includes("ruptura")) return TIPOS_AUDITORIA.RUPTURA;
+  if (sN.includes("presen") || fN.includes("presen")) return TIPOS_AUDITORIA.PRESENCA;
 
   // fallback baseado em situações
-  const set = new Set(Object.keys(situacoes || {}));
-  if ([...set].some((s) => /atualizado|desatualizado/i.test(s)))
+  const estados = Object.keys(situacoes || {}).map(normalizarSituacao);
+  if (estados.some((s) => Object.hasOwn(REGRAS.ETIQUETA.situacoes, s) &&
+      !Object.hasOwn(REGRAS.PRESENCA.situacoes, s)))
     return TIPOS_AUDITORIA.ETIQUETA;
-  if ([...set].some((s) => /presença/i.test(s)))
+  if (estados.some((s) => Object.hasOwn(REGRAS.PRESENCA.situacoes, s) &&
+      !Object.hasOwn(REGRAS.ETIQUETA.situacoes, s)))
     return TIPOS_AUDITORIA.PRESENCA;
   return null;
 }
@@ -199,7 +202,7 @@ export function lerPlanilha(buffer, { filename, tipoForcado } = {}) {
   const situacoes = {};
   const parsed = linhas.map((row) => {
     const get = (k) => (colunas[k] ? row[colunas[k]] : null);
-    const sit = get("situacao");
+    const sit = normalizarSituacao(get("situacao"));
     if (sit) situacoes[sit] = (situacoes[sit] || 0) + 1;
     const auditadoEm = parseDataHora(get("auditadoEm"), get("auditadoEmHora"));
     const usuario = parseUsuario(get("usuario"));

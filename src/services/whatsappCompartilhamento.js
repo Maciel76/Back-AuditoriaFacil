@@ -182,7 +182,7 @@ export async function compartilharPaineis({
   // Anota o que foi mandado, para o botão de reenvio saber qual auditoria
   // refazer. Só metadado: nenhuma imagem fica no servidor. Falha aqui não
   // invalida um envio que já chegou ao grupo.
-  if (enviados > 0) {
+  if (resultados.length > 0) {
     await WhatsappConexao.updateOne(
       { loja: lojaId },
       {
@@ -193,6 +193,8 @@ export async function compartilharPaineis({
             paineis: ordenadas.map(({ chave, titulo }) => ({ chave, titulo })),
             grupos,
             totalEnviados: enviados,
+            totalFalhas: resultados.length - enviados,
+            resultados,
           },
         },
       },

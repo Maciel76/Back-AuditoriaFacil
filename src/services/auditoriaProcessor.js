@@ -65,8 +65,17 @@ export async function processarPlanilha(args) {
     if (error.code === 11000) throw new Error('Já existe uma importação em andamento ou interrompida para esta loja.');
     throw error;
   }
+  let auditoriaId;
   try {
-    return await processarPlanilhaInterna(args);
+    return await processarPlanilhaInterna({ ...args, registrarAuditoria: (id) => { auditoriaId = id; } });
+  } catch (error) {
+    if (auditoriaId) {
+      await Auditoria.updateOne(
+        { _id: auditoriaId, status: "PROCESSANDO" },
+        { $set: { status: "ERRO", erro: error.message } },
+      ).catch((err) => console.error("Falha ao registrar erro da auditoria:", err.message));
+    }
+    throw error;
   } finally {
     await ImportacaoLock.deleteOne({ _id: id });
   }
@@ -79,6 +88,7 @@ async function processarPlanilhaInterna({
   usuarioId,
   tipoForcado,
   onProgress,
+  registrarAuditoria,
 }) {
   reportProgress(onProgress, 5, "Lendo planilha");
   const {
@@ -125,14 +135,16 @@ async function processarPlanilhaInterna({
   }
 
   if (auditoria) {
-    await AuditItem.deleteMany({ auditoria: auditoria._id });
     auditoria.status = auditoriaCancelada ? "CANCELADA" : "PROCESSANDO";
     auditoria.arquivoOriginal = filename;
     auditoria.enviadoPor = usuarioId;
     auditoria.excluida = false;
     auditoria.excluidaEm = undefined;
     auditoria.excluidaPor = undefined;
+    auditoria.erro = undefined;
     await auditoria.save();
+    registrarAuditoria(auditoria._id);
+    await AuditItem.deleteMany({ auditoria: auditoria._id });
   } else {
     auditoria = await Auditoria.create({
       loja: lojaId,
@@ -142,6 +154,7 @@ async function processarPlanilhaInterna({
       enviadoPor: usuarioId,
       status: "PROCESSANDO",
     });
+    registrarAuditoria(auditoria._id);
   }
   reportProgress(onProgress, 24, "Identificando colaboradores");
 

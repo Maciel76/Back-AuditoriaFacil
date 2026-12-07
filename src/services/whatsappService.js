@@ -28,6 +28,24 @@ const CONEXAO_TROCADA = 440;
 const ESPERA_PATRULHA_MS = 2 * 60 * 1000;
 const MAX_TROCAS = 10;
 
+/**
+ * Prazo de uma tentativa de conexão.
+ *
+ * `initialize()` recusa chamadas enquanto uma tentativa está em andamento,
+ * senão dois sockets subiriam na mesma sessão. Só que uma tentativa pode
+ * travar no meio (rede que cai durante o handshake, DNS sem resposta) e aí a
+ * recusa valia para sempre: o botão "Conectar" virava clique morto e a tela
+ * ficava presa num QR vencido. Passado este prazo, a tentativa é considerada
+ * perdida e uma nova pode começar.
+ */
+const TRAVA_INICIALIZACAO_MS = 90_000;
+
+/** `logout()` conversa com o servidor do WhatsApp; sem rede ele não responde. */
+const ESPERA_LOGOUT_MS = 8_000;
+
+/** Consulta da versão do protocolo: é só um palpite melhor, não vale travar. */
+const ESPERA_VERSAO_MS = 8_000;
+
 const BACKEND_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -53,10 +71,14 @@ export class WhatsappLojaService extends EventEmitter {
     this.conectado = false;
     this.sessionPath = path.join(SESSOES_DIR, this.lojaId);
     this._inicializando = false;
+    this._inicializandoEm = 0;
     this._tentativas = 0;
     this._maxTentativas = 5;
     this._reconnectTimer = null;
     this._encerrandoDeProposito = false;
+    // Último recado para a tela: o banco também guarda, mas a memória é quem
+    // sabe o estado de agora (depois de um restart a ficha está velha).
+    this._ultimoErro = "";
     // 440 = "connection replaced": outro socket assumiu esta mesma sessão
     // (segunda instância do backend, WhatsApp Web aberto no PC...). Tratado
     // à parte do erro comum, com patrulha lenta — ver `_tratarConexaoTrocada`.
@@ -69,6 +91,7 @@ export class WhatsappLojaService extends EventEmitter {
   }
 
   async _salvarFicha(patch) {
+    if (typeof patch.ultimoErro === "string") this._ultimoErro = patch.ultimoErro;
     await WhatsappConexao.updateOne(
       { loja: this.lojaId },
       { $set: patch },
@@ -80,10 +103,108 @@ export class WhatsappLojaService extends EventEmitter {
     );
   }
 
+  /**
+   * Derruba o socket atual por completo e devolve se havia algum.
+   *
+   * Socket morto pendurado no objeto era o que impedia um novo pareamento: o
+   * gerenciador via `this.socket` preenchido e concluía que a sessão estava de
+   * pé, então o clique em "Gerar novo QR" não fazia nada.
+   */
+  async _fecharSocket() {
+    const socket = this.socket;
+    this.socket = null;
+    this.conectado = false;
+    if (!socket) return false;
+
+    try {
+      socket.ev?.removeAllListeners?.();
+    } catch {
+      /* emissor já estava limpo */
+    }
+    try {
+      socket.end?.(undefined);
+    } catch {
+      /* socket já estava morto */
+    }
+    try {
+      socket.ws?.close?.();
+    } catch {
+      /* websocket já estava fechado */
+    }
+    return true;
+  }
+
+  _pararTimers() {
+    if (this._reconnectTimer) clearTimeout(this._reconnectTimer);
+    this._reconnectTimer = null;
+    this._pararPatrulha();
+  }
+
+  /**
+   * Deixa a sessão num estado em que a tela consegue agir de novo.
+   *
+   * Sem socket pendurado, sem QR vencido, sem timer e sem trava — é o que
+   * garante que "Conectar", "Desconectar" e "Gerar novo QR" sempre respondam.
+   */
+  async _encerrarComoDesconectado(patch = {}) {
+    this._pararTimers();
+    await this._fecharSocket();
+    this._inicializando = false;
+    this._inicializandoEm = 0;
+    this.qrCode = null;
+    await this._salvarFicha({
+      status: STATUS_CONEXAO.DESCONECTADO,
+      qrCode: null,
+      ...patch,
+    });
+    this.emit("status", STATUS_CONEXAO.DESCONECTADO);
+  }
+
+  /**
+   * Versão do protocolo que o socket anuncia.
+   *
+   * `fetchLatestBaileysVersion` vai à internet e, sem resposta, fica
+   * pendurada: era um dos jeitos de a conexão travar em "conectando" sem nunca
+   * mostrar QR. Com prazo e plano B (a versão embutida no Baileys), a conexão
+   * sempre começa.
+   */
+  async _versaoBaileys() {
+    try {
+      const resultado = await Promise.race([
+        fetchLatestBaileysVersion(),
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error("tempo esgotado")),
+            ESPERA_VERSAO_MS,
+          ),
+        ),
+      ]);
+      if (Array.isArray(resultado?.version) && resultado.version.length) {
+        return resultado.version;
+      }
+    } catch (err) {
+      console.warn(
+        `[WA ${this.lojaId}] não deu para checar a versão do WhatsApp (${err.message}); usando a embutida`,
+      );
+    }
+    return null;
+  }
+
   async initialize() {
-    if (this._inicializando) return true;
+    if (this._inicializando) {
+      const parado = Date.now() - this._inicializandoEm;
+      if (parado < TRAVA_INICIALIZACAO_MS) return true;
+      console.warn(
+        `[WA ${this.lojaId}] tentativa anterior travou há ${Math.round(parado / 1000)}s; começando outra`,
+      );
+    }
+
     this._inicializando = true;
+    this._inicializandoEm = Date.now();
     this._encerrandoDeProposito = false;
+    // QR da tentativa anterior não vale mais: deixar na tela faz o usuário
+    // ler um código que o celular vai recusar.
+    this.qrCode = null;
 
     try {
       fs.mkdirSync(this.sessionPath, { recursive: true });
@@ -91,24 +212,16 @@ export class WhatsappLojaService extends EventEmitter {
       const { state, saveCreds } = await useMultiFileAuthState(
         this.sessionPath,
       );
-      const { version } = await fetchLatestBaileysVersion();
+      const version = await this._versaoBaileys();
 
       // Socket antigo precisa morrer por completo antes do novo subir, senão o
       // WhatsApp derruba os dois (erro 440, "connection replaced").
-      if (this.socket) {
-        try {
-          this.socket.ev.removeAllListeners();
-          this.socket.end();
-        } catch {
-          /* socket já estava morto */
-        }
-        this.socket = null;
-        this.conectado = false;
+      if (await this._fecharSocket()) {
         await new Promise((r) => setTimeout(r, 2000));
       }
 
       this.socket = makeWASocket({
-        version,
+        ...(version ? { version } : {}),
         auth: state,
         logger,
         browser: ["FlashHub", "Chrome", "1.0.0"],
@@ -147,9 +260,10 @@ export class WhatsappLojaService extends EventEmitter {
           this.conectado = true;
           this.qrCode = null;
           this._inicializando = false;
+          this._inicializandoEm = 0;
           this._tentativas = 0;
           this._trocas = 0;
-          this._pararPatrulha();
+          this._pararTimers();
 
           const waJid = this.socket?.user?.id || "";
           const phoneNumber = waJid ? waJid.split(":")[0].split("@")[0] : "";
@@ -174,32 +288,76 @@ export class WhatsappLojaService extends EventEmitter {
         }
 
         if (connection === "close") {
-          this.conectado = false;
-          this._inicializando = false;
-
           const statusCode = new Boom(lastDisconnect?.error)?.output
             ?.statusCode;
-          const deslogado = statusCode === DisconnectReason.loggedOut;
+          const esperavaLeitura = !!this.qrCode;
+
+          this.conectado = false;
+          this._inicializando = false;
+          this._inicializandoEm = 0;
+          // Qualquer fechamento invalida o código que está na tela.
+          this.qrCode = null;
 
           if (this._encerrandoDeProposito) return;
 
-          if (deslogado) {
+          // 515 é o passo normal logo depois que o celular lê o QR: o WhatsApp
+          // pede para subir o socket outra vez. Não é queda, então não gasta
+          // tentativa nem assusta o usuário.
+          if (statusCode === DisconnectReason.restartRequired) {
+            console.log(
+              `[WA ${this.lojaId}] WhatsApp pediu para reabrir o socket (passo normal do pareamento)`,
+            );
+            await this._salvarFicha({
+              status: STATUS_CONEXAO.CONECTANDO,
+              qrCode: null,
+              ultimoErro: "",
+            });
+            this.emit("status", STATUS_CONEXAO.CONECTANDO);
+            this._agendarNovaTentativa(1000);
+            return;
+          }
+
+          if (statusCode === DisconnectReason.loggedOut) {
             console.log(`[WA ${this.lojaId}] número deslogou`);
             this.limparSessaoLocal();
-            await this._salvarFicha({
-              status: STATUS_CONEXAO.DESCONECTADO,
-              qrCode: null,
-              phoneNumber: "",
-            });
             await WhatsappGrupo.deleteMany({ loja: this.lojaId }).catch(
               () => {},
             );
-            this.emit("status", STATUS_CONEXAO.DESCONECTADO);
+            await this._encerrarComoDesconectado({
+              phoneNumber: "",
+              ultimoErro:
+                "O aparelho foi desconectado pelo celular. Leia o QR Code outra vez para reconectar.",
+            });
+            return;
+          }
+
+          if (statusCode === DisconnectReason.badSession) {
+            console.warn(`[WA ${this.lojaId}] sessão corrompida; apagando`);
+            this.limparSessaoLocal();
+            await this._encerrarComoDesconectado({
+              phoneNumber: "",
+              ultimoErro:
+                "A sessão salva ficou inválida e foi apagada. Leia o QR Code outra vez.",
+            });
             return;
           }
 
           if (statusCode === CONEXAO_TROCADA) {
             await this._tratarConexaoTrocada();
+            return;
+          }
+
+          // QR vencido sem ninguém ler: não vale ficar gerando código no vazio
+          // por minutos. A tela volta para "Conectar" com o aviso e o próximo
+          // clique gera um código novo de verdade.
+          if (esperavaLeitura && !this.temSessaoSalva) {
+            console.log(
+              `[WA ${this.lojaId}] QR Code expirou sem leitura (código ${statusCode ?? "?"})`,
+            );
+            await this._encerrarComoDesconectado({
+              ultimoErro:
+                "O QR Code expirou sem ser lido. Clique em Conectar WhatsApp para gerar um novo.",
+            });
             return;
           }
 
@@ -209,28 +367,20 @@ export class WhatsappLojaService extends EventEmitter {
             console.log(
               `[WA ${this.lojaId}] conexão caiu (${statusCode}). Nova tentativa em ${espera}ms (${this._tentativas}/${this._maxTentativas})`,
             );
-            await this._salvarFicha({ status: STATUS_CONEXAO.CONECTANDO });
+            await this._salvarFicha({
+              status: STATUS_CONEXAO.CONECTANDO,
+              qrCode: null,
+              ultimoErro: `Conexão caiu (código ${statusCode ?? "?"}). Tentando reconectar (${this._tentativas}/${this._maxTentativas}).`,
+            });
             this.emit("status", STATUS_CONEXAO.CONECTANDO);
-
-            clearTimeout(this._reconnectTimer);
-            this._reconnectTimer = setTimeout(() => {
-              this._reconnectTimer = null;
-              this.initialize().catch((err) =>
-                console.error(
-                  `[WA ${this.lojaId}] falha ao reconectar: ${err.message}`,
-                ),
-              );
-            }, espera);
+            this._agendarNovaTentativa(espera);
             return;
           }
 
           console.log(`[WA ${this.lojaId}] desistindo de reconectar`);
-          await this._salvarFicha({
-            status: STATUS_CONEXAO.DESCONECTADO,
-            qrCode: null,
-            ultimoErro: `Conexão encerrada (código ${statusCode ?? "?"})`,
+          await this._encerrarComoDesconectado({
+            ultimoErro: `Não foi possível reconectar (código ${statusCode ?? "?"}). Clique em Conectar WhatsApp para tentar de novo.`,
           });
-          this.emit("status", STATUS_CONEXAO.DESCONECTADO);
         }
       });
 
@@ -247,15 +397,45 @@ export class WhatsappLojaService extends EventEmitter {
 
       return true;
     } catch (err) {
-      this._inicializando = false;
       console.error(`[WA ${this.lojaId}] erro ao inicializar: ${err.message}`);
-      await this._salvarFicha({
-        status: STATUS_CONEXAO.DESCONECTADO,
-        qrCode: null,
-        ultimoErro: err.message,
-      });
+      await this._encerrarComoDesconectado({ ultimoErro: err.message });
       throw err;
     }
+  }
+
+  /** Reabre o socket depois de uma espera, sem empilhar timers. */
+  _agendarNovaTentativa(espera) {
+    if (this._reconnectTimer) clearTimeout(this._reconnectTimer);
+    this._reconnectTimer = setTimeout(() => {
+      this._reconnectTimer = null;
+      this.initialize().catch((err) =>
+        console.error(
+          `[WA ${this.lojaId}] falha ao reconectar: ${err.message}`,
+        ),
+      );
+    }, espera);
+    this._reconnectTimer.unref?.();
+  }
+
+  /**
+   * Derruba a tentativa atual e começa outra, mantendo o pareamento salvo.
+   *
+   * É o que os botões "Conectar" e "Gerar novo QR" precisam: antes, qualquer
+   * socket morto ainda pendurado no objeto (ou uma trava de inicialização que
+   * nunca foi solta) fazia o clique não produzir nada.
+   */
+  async reiniciar() {
+    this._pararTimers();
+    this._encerrandoDeProposito = true;
+    const tinhaSocket = await this._fecharSocket();
+    this._encerrandoDeProposito = false;
+    this._inicializando = false;
+    this._inicializandoEm = 0;
+    this._tentativas = 0;
+    this._trocas = 0;
+    this.qrCode = null;
+    if (tinhaSocket) await new Promise((r) => setTimeout(r, 1500));
+    return this.initialize();
   }
 
   /**
@@ -273,21 +453,22 @@ export class WhatsappLojaService extends EventEmitter {
       console.warn(
         `[WA ${this.lojaId}] outro aparelho/servidor assumiu esta sessão de vez. Desistindo.`,
       );
-      this._pararPatrulha();
-      await this._salvarFicha({
-        status: STATUS_CONEXAO.DESCONECTADO,
-        qrCode: null,
+      await this._encerrarComoDesconectado({
         ultimoErro:
-          "Outro aparelho ou servidor assumiu esta sessão do WhatsApp. Conecte de novo.",
+          "Outro aparelho ou servidor assumiu esta sessão do WhatsApp. Feche o WhatsApp Web da loja e conecte de novo.",
       });
-      this.emit("status", STATUS_CONEXAO.DESCONECTADO);
       return;
     }
 
     console.log(
       `[WA ${this.lojaId}] sessão assumida por outro socket (${this._trocas}/${MAX_TROCAS}). Nova tentativa em ${ESPERA_PATRULHA_MS / 1000}s.`,
     );
-    await this._salvarFicha({ status: STATUS_CONEXAO.CONECTANDO });
+    await this._salvarFicha({
+      status: STATUS_CONEXAO.CONECTANDO,
+      qrCode: null,
+      ultimoErro:
+        "Outro aparelho ou servidor está usando esta sessão. Tentando retomar.",
+    });
     this.emit("status", STATUS_CONEXAO.CONECTANDO);
 
     this._pararPatrulha();
@@ -416,62 +597,85 @@ export class WhatsappLojaService extends EventEmitter {
     await this.socket.sendMessage(jid, { text: String(texto || "") });
   }
 
+  /**
+   * Apaga a pasta da sessão. Nunca lança: no Windows o arquivo pode estar em
+   * uso na hora, e um erro aqui não pode impedir o resto da limpeza (era o que
+   * fazia "Desvincular" responder erro e deixar a tela presa).
+   */
   limparSessaoLocal() {
-    if (fs.existsSync(this.sessionPath)) {
-      fs.rmSync(this.sessionPath, { recursive: true, force: true });
+    try {
+      if (fs.existsSync(this.sessionPath)) {
+        fs.rmSync(this.sessionPath, {
+          recursive: true,
+          force: true,
+          maxRetries: 3,
+          retryDelay: 150,
+        });
+      }
+      return true;
+    } catch (err) {
+      console.warn(
+        `[WA ${this.lojaId}] não foi possível apagar a sessão em disco: ${err.message}`,
+      );
+      return false;
     }
   }
 
   /** Fecha o socket sem derrubar o pareamento (dá para reconectar sem QR). */
   async disconnect() {
     this._encerrandoDeProposito = true;
-    clearTimeout(this._reconnectTimer);
-    this._reconnectTimer = null;
-    this._pararPatrulha();
-    try {
-      this.socket?.ev?.removeAllListeners();
-      this.socket?.end();
-    } catch {
-      /* já estava fechado */
-    }
-    this.socket = null;
-    this.conectado = false;
-    this.qrCode = null;
-    await this._salvarFicha({
-      status: STATUS_CONEXAO.DESCONECTADO,
-      qrCode: null,
-    });
-    this.emit("status", STATUS_CONEXAO.DESCONECTADO);
+    this._tentativas = 0;
+    this._trocas = 0;
+    await this._encerrarComoDesconectado({ ultimoErro: "" });
   }
 
   /** Desfaz o pareamento no celular e apaga a sessão — exige QR de novo. */
   async logout() {
     this._encerrandoDeProposito = true;
-    clearTimeout(this._reconnectTimer);
-    this._reconnectTimer = null;
-    this._pararPatrulha();
-    try {
-      await this.socket?.logout();
-    } catch {
-      /* o aparelho pode já ter removido o dispositivo */
+    this._tentativas = 0;
+    this._trocas = 0;
+    this._pararTimers();
+
+    // `logout()` fala com o servidor do WhatsApp e, sem rede, não responde:
+    // sem prazo, o "Desvincular" ficava pendurado até o navegador desistir.
+    // Esgotado o prazo, a limpeza local vale igual — o aparelho continua
+    // listado no celular e o dono remove de lá se quiser.
+    if (this.socket && this.conectado) {
+      try {
+        await Promise.race([
+          this.socket.logout(),
+          new Promise((_, reject) =>
+            setTimeout(
+              () => reject(new Error("tempo esgotado")),
+              ESPERA_LOGOUT_MS,
+            ),
+          ),
+        ]);
+      } catch (err) {
+        console.warn(
+          `[WA ${this.lojaId}] o WhatsApp não confirmou o logout (${err.message}); seguindo com a limpeza local`,
+        );
+      }
     }
-    try {
-      this.socket?.ev?.removeAllListeners();
-      this.socket?.end();
-    } catch {
-      /* já estava fechado */
-    }
-    this.socket = null;
-    this.conectado = false;
-    this.qrCode = null;
+
     this.limparSessaoLocal();
-    await this._salvarFicha({
-      status: STATUS_CONEXAO.DESCONECTADO,
-      qrCode: null,
-      phoneNumber: "",
-    });
     await WhatsappGrupo.deleteMany({ loja: this.lojaId }).catch(() => {});
-    this.emit("status", STATUS_CONEXAO.DESCONECTADO);
+    await this._encerrarComoDesconectado({
+      phoneNumber: "",
+      ultimoErro: "",
+    });
+  }
+
+  /**
+   * Uma tentativa em andamento conta como "conectando"; uma tentativa travada,
+   * não — se contasse, a tela esconderia os botões de ação para sempre.
+   */
+  _conectandoAgora() {
+    if (this.conectado) return false;
+    if (this._reconnectTimer || this._patrolTimer) return true;
+    if (this.qrCode) return true;
+    if (!this._inicializando) return false;
+    return Date.now() - this._inicializandoEm < TRAVA_INICIALIZACAO_MS;
   }
 
   getStatus() {
@@ -479,11 +683,16 @@ export class WhatsappLojaService extends EventEmitter {
       lojaId: this.lojaId,
       status: this.conectado
         ? STATUS_CONEXAO.CONECTADO
-        : this._inicializando || this.qrCode
+        : this._conectandoAgora()
           ? STATUS_CONEXAO.CONECTANDO
           : STATUS_CONEXAO.DESCONECTADO,
-      qrCode: this.qrCode,
+      qrCode: this.conectado ? null : this.qrCode,
+      // A tela precisa diferenciar "já tem código para ler" de "ainda
+      // preparando a conexão" — são esperas bem diferentes para quem olha.
+      aguardandoLeitura: !this.conectado && !!this.qrCode,
       phoneNumber: this.socket?.user?.id?.split(":")[0]?.split("@")[0] || "",
+      ultimoErro: this._ultimoErro || "",
+      temSessaoSalva: this.temSessaoSalva,
     };
   }
 }

@@ -55,5 +55,6 @@ const AuditItemSchema = new mongoose.Schema(
 
 AuditItemSchema.index({ loja: 1, tipo: 1, data: -1 });
 AuditItemSchema.index({ loja: 1, colaborador: 1, data: -1 });
+AuditItemSchema.index({ auditoria: 1, _id: 1 });
 
 export const AuditItem = mongoose.model("AuditItem", AuditItemSchema);
