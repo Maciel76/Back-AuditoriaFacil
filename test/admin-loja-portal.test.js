@@ -53,21 +53,21 @@ test("superadmin gerencia preços globais da loja", async (t) => {
     assert.equal(gravacoes, 0);
   });
   await t.test("valida todo o lote antes de gravar", async () => {
-    for (const itens of [[], [{ codigo: "inventado", preco: 10 }], ...[-1, 1.5, "10", null, 1000000001].map((preco) => [{ codigo: "fundo-aurora", preco }]), [{ codigo: "fundo-aurora", preco: 10 }, { codigo: "fundo-aurora", preco: 20 }]]) {
+    for (const itens of [[], [{ codigo: "inventado", preco: 10 }], [{ codigo: "titulo-explorador", preco: 10 }], ...[-1, 1.5, "10", null, 1000000001].map((preco) => [{ codigo: "fundo-aurora", preco }]), [{ codigo: "fundo-aurora", preco: 10 }, { codigo: "fundo-aurora", preco: 20 }]]) {
       assert.equal((await request("PUT", { itens })).status, 400);
     }
     assert.equal(gravacoes, 0);
   });
   await t.test("preços salvos são lidos pelo portal e zero é preservado", async () => {
-    const res = await request("PUT", { itens: [{ codigo: "titulo-explorador", preco: 75 }, { codigo: "fundo-aurora", preco: 0 }] });
+    const res = await request("PUT", { itens: [{ codigo: "mascote-fogo", preco: 75 }, { codigo: "fundo-aurora", preco: 0 }] });
     assert.equal(res.status, 200);
     const { catalogo } = await res.json();
-    assert.equal(catalogo.find((i) => i.codigo === "titulo-explorador").preco, 75);
+    assert.equal(catalogo.find((i) => i.codigo === "mascote-fogo").preco, 75);
     assert.equal(catalogo.find((i) => i.codigo === "fundo-aurora").preco, 0);
     assert.deepEqual(await carregarCatalogoLojaPortal(), catalogo);
     assert.equal(config.metaPercentualRestante, 2);
-    await request("PUT", { itens: [{ codigo: "titulo-guardiao", preco: 150 }] });
-    assert.equal((await carregarCatalogoLojaPortal()).find((i) => i.codigo === "titulo-explorador").preco, 75);
-    assert.equal(CATALOGO_LOJA_PORTAL.find((i) => i.codigo === "titulo-explorador").preco, 1000);
+    await request("PUT", { itens: [{ codigo: "mascote-panda", preco: 150 }] });
+    assert.equal((await carregarCatalogoLojaPortal()).find((i) => i.codigo === "mascote-fogo").preco, 75);
+    assert.equal(CATALOGO_LOJA_PORTAL.find((i) => i.codigo === "mascote-fogo").preco, 3000);
   });
 });

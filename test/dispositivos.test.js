@@ -186,6 +186,33 @@ test("painel de dispositivos: isolamento, validação e movimentações", async 
     assert.equal(removed.status, "EM_USO");
     assert.equal(removed.retiradoEm, original.retiradoEm);
   });
+  await t.test("sem base persiste e volta após remover o aviso", async () => {
+    const mudarBase = (revision, semBase, user = "admin") => request("/6/base", { revision, semBase }, user);
+    assert.equal((await mudarBase(0, true, "colaborador")).status, 403);
+    assert.equal((await mudarBase(0, "true")).status, 400);
+
+    const vazio = await (await mudarBase(0, true)).json();
+    assert.equal(vazio.status, "SEM_BASE");
+    assert.equal(vazio.revision, 1);
+    assert.equal(new Dispositivo(vazio).validateSync(), undefined);
+    assert.equal((await mudarBase(0, false)).status, 409);
+    assert.equal((await clicar(6, 1)).status, 409);
+    const { items } = await (await request()).json();
+    assert.equal(items[5].status, "SEM_BASE");
+
+    const comAviso = await (await aviso(6, 1, "Base em manutenção")).json();
+    assert.equal(comAviso.status, "AVISO");
+    assert.equal(comAviso.statusAnteriorAviso, "SEM_BASE");
+    assert.equal(new Dispositivo(comAviso).validateSync(), undefined);
+    assert.equal((await mudarBase(2, false)).status, 409);
+
+    const semAviso = await (await aviso(6, 2, "", false)).json();
+    assert.equal(semAviso.status, "SEM_BASE");
+    const recolocado = await (await mudarBase(3, false)).json();
+    assert.equal(recolocado.status, "LIVRE");
+    assert.equal(recolocado.revision, 4);
+  });
+
   await t.test("observação é opcional e avisos antigos podem ser removidos", async () => {
     const response = await aviso(4, 0);
     assert.equal(response.status, 200);

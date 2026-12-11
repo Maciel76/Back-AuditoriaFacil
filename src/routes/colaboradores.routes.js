@@ -14,7 +14,8 @@ import { uploadAvatar } from "../middlewares/upload.js";
 import { asyncHandler, httpError } from "../utils/http.js";
 import { verificarToken } from "../utils/jwt.js";
 import { resolverConquistasPortal } from "../services/conquistasService.js";
-import { carregarCatalogoLojaPortal, estadoLojaPortal, comprarItemPortal, equiparTituloPortal, equiparFundoPortal, equiparMascotePortal, equiparMolduraPortal } from "../services/lojaPortalService.js";
+import { MARCOS_TITULOS } from "../services/titulosNivel.js";
+import { carregarCatalogoLojaPortal, estadoLojaPortal, comprarItemPortal, equiparFundoPortal, equiparMascotePortal, equiparMolduraPortal } from "../services/lojaPortalService.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -60,7 +61,7 @@ router.get(
       .populate("loja", "nome slug codigo cidade estado avatarUrl")
       .lean();
     if (!colab) throw httpError(404, "Colaborador não encontrado");
-    res.json({ ...colab, ...estadoLojaPortal(colab) });
+    res.json({ ...colab, ...estadoLojaPortal(colab), marcosTitulos: MARCOS_TITULOS });
   }),
 );
 
@@ -68,7 +69,7 @@ router.get(
   "/portal/me/loja",
   autenticarColaborador,
   asyncHandler(async (req, res) => {
-    res.json({ ...estadoLojaPortal(req.colaborador), catalogo: await carregarCatalogoLojaPortal(req.colaborador) });
+    res.json({ ...estadoLojaPortal(req.colaborador), catalogo: await carregarCatalogoLojaPortal() });
   }),
 );
 
@@ -85,11 +86,9 @@ router.post(
 router.patch(
   "/portal/me/loja/titulo",
   autenticarColaborador,
-  asyncHandler(async (req, res) => {
-    const dados = z.object({ codigo: z.string().max(100) }).safeParse(req.body);
-    if (!dados.success) throw httpError(400, "Título inválido");
-    res.json(await equiparTituloPortal(req.colaborador._id, dados.data.codigo));
-  }),
+  (_req, res) => {
+    res.status(410).json({ error: "O título é concedido automaticamente ao alcançar um marco de nível." });
+  },
 );
 
 router.patch(

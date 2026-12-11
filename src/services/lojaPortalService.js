@@ -1,6 +1,7 @@
 import { Colaborador } from "../models/Colaborador.js";
 import { SystemConfig } from "../models/SystemConfig.js";
 import { httpError } from "../utils/http.js";
+import { tituloConquistado } from "./titulosNivel.js";
 
 export const CATALOGO_LOJA_PORTAL = Object.freeze([
   { codigo: "moldura-neon-amarela", categoria: "moldura", nome: "Moldura Neon Amarela", descricao: "Moldura futurista amarela e preta para personalizar seu perfil.", tipo: "Moldura de perfil", preco: 3000, icone: "bolt", cor: "#eab308", imagemUrl: "/images/molduras/neon-amarela.png" },
@@ -22,6 +23,11 @@ export const CATALOGO_LOJA_PORTAL = Object.freeze([
   { codigo: "moldura-participacao-loja", categoria: "moldura", conquistaCodigo: "PARTICIPACAO_LOJA", nome: "Moldura Força-Tarefa da Loja", descricao: "Moldura em SVG inspirada na conquista Força-Tarefa da Loja, com detalhes e símbolos exclusivos.", tipo: "Moldura de conquista", preco: 2000, icone: "users", cor: "#06b6d4", imagemUrl: "/images/molduras/conquista-participacao-loja.svg" },
   { codigo: "moldura-lider-podium", categoria: "moldura", conquistaCodigo: "LIDER_PODIUM", nome: "Moldura Líder do Pódio", descricao: "Moldura em SVG inspirada na conquista Líder do Pódio, com detalhes e símbolos exclusivos.", tipo: "Moldura de conquista", preco: 2500, icone: "trophy", cor: "#fbbf24", imagemUrl: "/images/molduras/conquista-lider-podium.svg" },
   { codigo: "moldura-neon-roxo-ciano", categoria: "moldura", imagemUrl: "/images/molduras/neon-roxo-ciano.svg", nome: "Moldura Neon Roxo e Ciano", descricao: "Uma moldura futurista para destacar seu perfil com luzes roxas e ciano.", tipo: "Moldura de perfil", preco: 3000, icone: "star", cor: "#a855f7" },
+  { codigo: "fundo-vagalumes", categoria: "fundo", nome: "Jardim de Vagalumes", descricao: "Vagalumes acendem e passeiam entre folhas à luz da lua.", tipo: "Fundo animado", preco: 3500, icone: "star", cor: "#218168" },
+  { codigo: "fundo-mare-bioluminescente", categoria: "fundo", nome: "Maré Bioluminescente", descricao: "Águas-vivas iluminam a correnteza enquanto bolhas sobem à superfície.", tipo: "Fundo animado", preco: 4000, icone: "star", cor: "#3378bd" },
+  { codigo: "fundo-trem-lua", categoria: "fundo", nome: "Trem da Lua", descricao: "Um trem de janelas douradas cruza as montanhas sob um céu estrelado.", tipo: "Fundo animado", preco: 4500, icone: "moon", cor: "#865797" },
+  { codigo: "mascote-pingo", categoria: "mascote", nome: "Pingo, o Axolote", descricao: "Um axolote cor-de-rosa que mexe as guelras, abana a cauda e solta bolhinhas.", tipo: "Mascote animado", preco: 3500, icone: "star", cor: "#c74f88" },
+  { codigo: "mascote-nimbo", categoria: "mascote", nome: "Nimbo, a Nuvem", descricao: "Uma nuvem sorridente que passeia com um arco-íris e deixa cair gotinhas coloridas.", tipo: "Mascote animado", preco: 3500, icone: "star", cor: "#5276b7" },
   { codigo: "mascote-fogo", categoria: "mascote", nome: "Foguinho", descricao: "Uma chama animada para aquecer seu perfil: aparece por 7 segundos e retorna após 10 segundos de pausa.", tipo: "Mascote animado", preco: 3000, icone: "fire", cor: "#f97316" },
   { codigo: "mascote-gato-chorando", categoria: "mascote", nome: "Gatinho Chorão", descricao: "Um gatinho emotivo para acompanhar seu perfil: aparece por 7 segundos e retorna após 10 segundos de pausa.", tipo: "Mascote animado", preco: 3000, icone: "star", cor: "#f59e0b" },
   { codigo: "mascote-foguete", categoria: "mascote", nome: "Foguete Explorador", descricao: "Um foguete animado para acompanhar sua evolução: aparece por 7 segundos e retorna após 10 segundos de pausa.", tipo: "Mascote animado", preco: 3000, icone: "star", cor: "#f97316" },
@@ -45,58 +51,18 @@ export const CATALOGO_LOJA_PORTAL = Object.freeze([
   { codigo: "mascote-astronauta", categoria: "mascote", nome: "Astro, o Explorador", descricao: "Seu próximo nível está nas estrelas! Um astronauta flutuante para acompanhar conquistas de outro planeta.", tipo: "Mascote animado", preco: 5000, icone: "moon", cor: "#a78bfa" },
   { codigo: "mascote-saltitante", categoria: "mascote", nome: "Mascote Saltitante", descricao: "Um companheiro animado que pula no seu perfil: aparece por 7 segundos e retorna após 10 segundos de pausa.", tipo: "Mascote animado", preco: 3000, icone: "star", cor: "#ec4899" },
   { codigo: "mascote-gato", categoria: "mascote", nome: "Gatinho Companheiro", descricao: "Um gato animado no seu perfil: aparece por 7 segundos, descansa por 10 e volta para brincar.", tipo: "Mascote animado", preco: 3000, icone: "star", cor: "#f59e0b" },
-  { codigo: "titulo-explorador", categoria: "titulo", tier: "comum", nome: "Explorador", descricao: "Para quem está sempre descobrindo novos caminhos.", tipo: "Título de perfil", preco: 1000, icone: "star", cor: "#22d3ee" },
-  { codigo: "titulo-guardiao", categoria: "titulo", tier: "raro", nome: "Guardião da Loja", descricao: "Mostre o cuidado que você tem com a sua equipe.", tipo: "Título de perfil", preco: 2500, icone: "shield-halved", cor: "#a855f7" },
-  { codigo: "titulo-lenda", categoria: "titulo", tier: "lendario", nome: "Lenda da Equipe", descricao: "Um toque dourado para deixar sua marca no perfil.", tipo: "Título de perfil", preco: 5000, icone: "trophy", cor: "#f59e0b" },
   { codigo: "fundo-aurora", categoria: "fundo", nome: "Aurora Boreal", descricao: "Faixas de luz verde e azul dançam pelo seu cartão de perfil.", tipo: "Fundo animado", preco: 2000, icone: "star", cor: "#10b981" },
   { codigo: "fundo-nebulosa", categoria: "fundo", nome: "Nebulosa", descricao: "Nuvens de luz violeta e rosa se movem como uma nebulosa espacial.", tipo: "Fundo animado", preco: 3500, icone: "moon", cor: "#a855f7" },
   { codigo: "fundo-dourado", categoria: "fundo", nome: "Sol Dourado", descricao: "Um feixe dourado atravessa o cartão entre partículas flutuantes.", tipo: "Fundo animado", preco: 5000, icone: "sun", cor: "#f59e0b" },
-  { codigo: "titulo-aprendiz", categoria: "titulo", tier: "comum", nome: "Aprendiz da Loja", descricao: "Um título comum para celebrar suas conquistas na equipe.", tipo: "Título de perfil", preco: 1000, icone: "clipboard-check", cor: "#94a3b8" },
-  { codigo: "titulo-sentinela", categoria: "titulo", tier: "raro", nome: "Sentinela dos Corredores", descricao: "Um título raro para celebrar suas conquistas na equipe.", tipo: "Título de perfil", preco: 2500, icone: "shield-halved", cor: "#3b82f6" },
-  { codigo: "titulo-especialista", categoria: "titulo", tier: "epico", nome: "Especialista da Auditoria", descricao: "Um título épico para celebrar suas conquistas na equipe.", tipo: "Título de perfil", preco: 4000, icone: "bullseye", cor: "#a855f7" },
-  { codigo: "titulo-estrategista", categoria: "titulo", tier: "epico", nome: "Estrategista da Equipe", descricao: "Um título épico para celebrar suas conquistas na equipe.", tipo: "Título de perfil", preco: 4000, icone: "bolt", cor: "#a855f7" },
-  { codigo: "titulo-mestre", categoria: "titulo", tier: "lendario", nome: "Mestre dos Corredores", descricao: "Um título lendário para celebrar suas conquistas na equipe.", tipo: "Título de perfil", preco: 5000, icone: "trophy", cor: "#f59e0b" },
-  { codigo: "titulo-diamante", categoria: "titulo", tier: "diamante", nome: "Diamante da Loja", descricao: "Um título diamante para celebrar suas conquistas na equipe.", tipo: "Título de perfil", preco: 7000, icone: "gem", cor: "#06b6d4" },
-  { codigo: "titulo-excelencia", categoria: "titulo", tier: "diamante", nome: "Símbolo de Excelência", descricao: "Um título diamante para celebrar suas conquistas na equipe.", tipo: "Título de perfil", preco: 7000, icone: "star", cor: "#06b6d4" },
-  { codigo: "titulo-fenix", categoria: "titulo", tier: "mitico", nome: "Fênix da Equipe", descricao: "Um título mítico para celebrar suas conquistas na equipe.", tipo: "Título de perfil", preco: 9000, icone: "fire", cor: "#ef4444" },
-  { codigo: "titulo-heroi", categoria: "titulo", tier: "mitico", nome: "Herói da Auditoria", descricao: "Um título mítico para celebrar suas conquistas na equipe.", tipo: "Título de perfil", preco: 9000, icone: "shield-halved", cor: "#ef4444" },
-  { codigo: "titulo-soberano", categoria: "titulo", tier: "suprema", nome: "Soberano da Loja", descricao: "Um título supremo para celebrar suas conquistas na equipe.", tipo: "Título de perfil", preco: 12000, icone: "crown", cor: "#fbbf24" },
-  { codigo: "titulo-campeao", categoria: "titulo", tier: "suprema", nome: "Campeão Supremo", descricao: "Um título supremo para celebrar suas conquistas na equipe.", tipo: "Título de perfil", preco: 12000, icone: "trophy", cor: "#fbbf24" },
-  { codigo: "titulo-estrela", categoria: "titulo", tier: "transcendente", nome: "Estrela Infinita", descricao: "Um título transcendente para celebrar suas conquistas na equipe.", tipo: "Título de perfil", preco: 15000, icone: "star", cor: "#ec4899" },
-  { codigo: "titulo-eterno", categoria: "titulo", tier: "transcendente", nome: "Guardião Eterno", descricao: "Um título transcendente para celebrar suas conquistas na equipe.", tipo: "Título de perfil", preco: 15000, icone: "gem", cor: "#ec4899" },
 ]);
 
-export const TIERS_TITULOS = ["comum", "raro", "epico", "lendario", "diamante", "mitico", "suprema", "transcendente"];
-export const LABELS_TIERS_TITULOS = ["Comum", "Raro", "Épico", "Lendário", "Diamante", "Mítico", "Supremo", "Transcendente"];
-
-export function maiorTierTitulo(colaborador) {
-  return Math.max(-1, ...(colaborador?.conquistas || []).flatMap((conquista) =>
-    [conquista.tierAtual, ...(conquista.tiersDesbloqueados || []),
-      ...(conquista.historicoDesbloqueios || []).map((registro) => registro.nivel)]
-      .map((tier) => TIERS_TITULOS.indexOf(tier)),
-  ));
-}
-
-export function podeComprarTitulo(colaborador, item) {
-  return !item.tier || maiorTierTitulo(colaborador) >= TIERS_TITULOS.indexOf(item.tier);
-}
-
-export async function carregarCatalogoLojaPortal(colaborador) {
+export async function carregarCatalogoLojaPortal() {
   const config = await SystemConfig.findOne({ chave: "global" }).lean();
   const precos = config?.precosLojaPortal || {};
   return CATALOGO_LOJA_PORTAL.map((item) => ({
     ...item,
-    categoria: item.categoria || "titulo",
     preco: precos[item.codigo] ?? item.preco,
-    ...(item.tier ? { tierLabel: LABELS_TIERS_TITULOS[TIERS_TITULOS.indexOf(item.tier)] } : {}),
-    ...(colaborador ? { desbloqueado: podeComprarTitulo(colaborador, item) } : {}),
   }));
-}
-
-export function tituloLojaPerfil(colaborador) {
-  const codigo = colaborador?.tituloPerfilCodigo;
-  if (!colaborador?.itensLoja?.some((item) => item.codigo === codigo)) return null;
-  return CATALOGO_LOJA_PORTAL.find((item) => item.codigo === codigo && (item.categoria || "titulo") === "titulo") || null;
 }
 
 export function mascoteLojaPerfil(colaborador) {
@@ -107,7 +73,7 @@ export function mascoteLojaPerfil(colaborador) {
 }
 
 function campoPersonalizacao(categoria) {
-  return { fundo: "fundoPerfilCodigo", mascote: "mascotePerfilCodigo", titulo: "tituloPerfilCodigo", moldura: "molduraPerfilCodigo" }[categoria || "titulo"];
+  return { fundo: "fundoPerfilCodigo", mascote: "mascotePerfilCodigo", moldura: "molduraPerfilCodigo" }[categoria];
 }
 
 export function fundoLojaPerfil(colaborador) {
@@ -132,7 +98,7 @@ export function estadoLojaPortal(colaborador) {
   const moedasGastas = Number(colaborador?.moedasGastas || 0);
   const moedasBonus = Number(colaborador?.moedasBonus || 0);
   const saldo = Number(colaborador?.pontuacao || 0) + moedasBonus - moedasGastas;
-  const titulo = tituloLojaPerfil(colaborador);
+  const titulo = tituloConquistado(colaborador?.nivel);
   const fundo = fundoLojaPerfil(colaborador);
   const mascote = mascoteLojaPerfil(colaborador);
   return {
@@ -140,8 +106,8 @@ export function estadoLojaPortal(colaborador) {
     moedasGastas,
     moedasBonus,
     itensComprados: (colaborador?.itensLoja || []).map((item) => item.codigo),
-    tituloPerfilCodigo: titulo?.codigo || "",
-    tituloPerfil: titulo ? { nome: titulo.nome, cor: titulo.cor, icone: titulo.icone } : null,
+    tituloPerfilCodigo: titulo.codigo,
+    tituloPerfil: titulo,
     fundoPerfilCodigo: fundo?.codigo || "",
     fundoPerfil: fundo,
     mascotePerfilCodigo: mascote?.codigo || "",
@@ -156,22 +122,14 @@ export async function comprarItemPortal(colaboradorId, codigo) {
   const item = catalogo.find((produto) => produto.codigo === codigo);
   if (!item) throw httpError(404, "Item não encontrado na loja");
 
-  const tiersPermitidos = item.tier ? TIERS_TITULOS.slice(TIERS_TITULOS.indexOf(item.tier)) : null;
-  const filtroTier = tiersPermitidos ? { $or: [
-    { "conquistas.tierAtual": { $in: tiersPermitidos } },
-    { "conquistas.tiersDesbloqueados": { $in: tiersPermitidos } },
-    { "conquistas.historicoDesbloqueios.nivel": { $in: tiersPermitidos } },
-  ] } : {};
-
-  // Saldo, inventário e título mudam juntos no mesmo documento. O filtro
-  // impede débito duplicado ou saldo insuficiente mesmo em compras simultâneas.
+  // Saldo, inventário e personalização mudam juntos no mesmo documento.
+  // O filtro impede débito duplicado ou saldo insuficiente em compras simultâneas.
   const colaborador = await Colaborador.findOneAndUpdate(
     {
       _id: colaboradorId,
       ativo: true,
       "itensLoja.codigo": { $ne: codigo },
-      ...filtroTier,
-      $expr: {
+        $expr: {
         $gte: [
           { $round: [{ $subtract: [
             { $add: [{ $ifNull: ["$pontuacao", 0] }, { $ifNull: ["$moedasBonus", 0] }] },
@@ -193,17 +151,9 @@ export async function comprarItemPortal(colaboradorId, codigo) {
     if (atual?.itensLoja?.some((compra) => compra.codigo === codigo)) {
       throw httpError(409, "Você já possui esse item");
     }
-    if (atual && !podeComprarTitulo(atual, item)) {
-      const label = LABELS_TIERS_TITULOS[TIERS_TITULOS.indexOf(item.tier)];
-      throw httpError(403, `Desbloqueie uma conquista ${label} ou superior para comprar este título`);
-    }
     throw httpError(400, "Moedas insuficientes para esta compra");
   }
   return estadoLojaPortal(colaborador);
-}
-
-export async function equiparTituloPortal(colaboradorId, codigo) {
-  return equiparPersonalizacaoPortal(colaboradorId, codigo, "titulo");
 }
 
 export async function equiparFundoPortal(colaboradorId, codigo) {
@@ -215,7 +165,7 @@ export async function equiparMascotePortal(colaboradorId, codigo) {
 }
 
 async function equiparPersonalizacaoPortal(colaboradorId, codigo, categoria) {
-  if (codigo && !CATALOGO_LOJA_PORTAL.some((item) => item.codigo === codigo && (item.categoria || "titulo") === categoria)) {
+  if (codigo && !CATALOGO_LOJA_PORTAL.some((item) => item.codigo === codigo && item.categoria === categoria)) {
     throw httpError(404, "Item não encontrado nesta categoria");
   }
   const colaborador = await Colaborador.findOneAndUpdate(

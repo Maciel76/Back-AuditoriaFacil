@@ -14,7 +14,8 @@ import { Colaborador } from "../models/Colaborador.js";
 import { Loja } from "../models/Loja.js";
 import { ROLES } from "../models/Usuario.js";
 import { resolverConquistasPortal } from "../services/conquistasService.js";
-import { tituloLojaPerfil, fundoLojaPerfil, mascoteLojaPerfil, molduraLojaPerfil } from "../services/lojaPortalService.js";
+import { tituloConquistado } from "../services/titulosNivel.js";
+import { fundoLojaPerfil, mascoteLojaPerfil, molduraLojaPerfil } from "../services/lojaPortalService.js";
 import { classificar, REGRAS } from "../services/regras.js";
 import mongoose from "mongoose";
 import { SystemConfig, CONFIG_DEFAULTS } from "../models/SystemConfig.js";
@@ -1141,7 +1142,7 @@ function resumirColegaPortal(colaborador) {
     _id: colaborador._id,
     nome: colaborador.nome,
     cargo: colaborador.cargo || "",
-    tituloPerfil: tituloLojaPerfil(colaborador),
+    tituloPerfil: tituloConquistado(colaborador.nivel),
     avatarUrl: colaborador.avatarUrl || "",
     fundoPerfil: fundoLojaPerfil(colaborador),
     mascotePerfil: mascoteLojaPerfil(colaborador),
@@ -1155,7 +1156,6 @@ function resumirColegaPortal(colaborador) {
 }
 
 function montarCabecalhoPerfilPublicoColaborador(colaborador) {
-  const titulo = tituloLojaPerfil(colaborador);
   return {
     _id: colaborador._id,
     nome: colaborador.nome,
@@ -1163,7 +1163,7 @@ function montarCabecalhoPerfilPublicoColaborador(colaborador) {
     avatarUrl: colaborador.avatarUrl || "",
     conquistasExibidas: colaborador.conquistasExibidas,
     tiersConquistasExibidas: colaborador.tiersConquistasExibidas,
-    tituloPerfil: titulo ? { nome: titulo.nome, cor: titulo.cor, icone: titulo.icone } : null,
+    tituloPerfil: tituloConquistado(colaborador.nivel),
     mascotePerfil: mascoteLojaPerfil(colaborador),
     molduraPerfil: molduraLojaPerfil(colaborador),
     fundoPerfil: fundoLojaPerfil(colaborador),
@@ -1998,7 +1998,6 @@ router.get(
         cargo: 1,
         avatarUrl: 1,
         fundoPerfilCodigo: 1,
-        tituloPerfilCodigo: 1,
         mascotePerfilCodigo: 1,
         molduraPerfilCodigo: 1,
         "itensLoja.codigo": 1,

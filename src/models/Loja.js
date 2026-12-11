@@ -11,6 +11,7 @@ const LojaSchema = new mongoose.Schema(
     cnpj: { type: String, trim: true },
     avatarUrl: { type: String, trim: true },
     ativa: { type: Boolean, default: true },
+    chaveColetores: { type: String, select: false, unique: true, sparse: true },
     metas: {
       conformidadeEtiqueta: { type: Number, default: 95 }, // %
       conformidadePresenca: { type: Number, default: 90 },

@@ -23,7 +23,8 @@ import lojaPortalRoutes from "./routes/lojaPortal.routes.js";
 import automacaoRoutes from "./routes/automacao.routes.js";
 import { Automacao, AutomacaoJob, ImportacaoLock } from "./models/Automacao.js";
 import whatsappRoutes from "./routes/whatsapp.routes.js";
-import dispositivosRoutes from "./routes/dispositivos.routes.js";
+import dispositivosRoutes, { portalColetores } from "./routes/dispositivos.routes.js";
+import { AcessoColetor } from "./models/AcessoColetor.js";
 import residuaisRoutes from "./routes/residuais.routes.js";
 import { Dispositivo } from "./models/Dispositivo.js";
 import {
@@ -34,7 +35,7 @@ import { restaurarSessoes } from "./services/whatsappManager.js";
 
 async function bootstrap() {
   await connectDB();
-  await Promise.all([Automacao.init(), AutomacaoJob.init(), ImportacaoLock.init(), Dispositivo.init()]);
+  await Promise.all([Automacao.init(), AutomacaoJob.init(), ImportacaoLock.init(), Dispositivo.init(), AcessoColetor.init()]);
 
   const existeAdmin = await Usuario.findOne({ role: ROLES.SUPER_ADMIN });
   if (!existeAdmin) {
@@ -101,6 +102,7 @@ async function bootstrap() {
   app.use("/api/automacao", automacaoRoutes);
   app.use("/api/whatsapp", whatsappRoutes);
   app.use("/api/dispositivos", dispositivosRoutes);
+  app.use("/api/coletores", portalColetores);
   app.use("/api/residuais", residuaisRoutes);
 
   app.use((req, res) =>
