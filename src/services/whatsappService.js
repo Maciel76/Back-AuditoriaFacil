@@ -15,6 +15,7 @@ import pino from "pino";
 
 import { WhatsappConexao, STATUS_CONEXAO } from "../models/WhatsappConexao.js";
 import { WhatsappGrupo } from "../models/WhatsappGrupo.js";
+import { env } from "../config/env.js";
 
 const logger = pino({ level: "silent" });
 
@@ -52,7 +53,7 @@ const BACKEND_ROOT = path.resolve(
   "..",
 );
 
-export const SESSOES_DIR = path.join(BACKEND_ROOT, "sessions");
+export const SESSOES_DIR = path.resolve(BACKEND_ROOT, env.whatsappSessoesDir);
 
 /**
  * Conexão de WhatsApp de UMA loja, só para envio.

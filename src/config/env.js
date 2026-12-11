@@ -14,6 +14,7 @@ export const env = {
   jwtSecret: required('JWT_SECRET', 'dev-secret-change-me'),
   jwtExpires: required('JWT_EXPIRES', '7d'),
   uploadMaxMb: Number(required('UPLOAD_MAX_MB', 100)),
+  whatsappSessoesDir: process.env.WHATSAPP_SESSOES_DIR?.trim() || 'sessions',
   // Reabrir no boot as sessões de WhatsApp já pareadas. Desligue numa segunda
   // instância que compartilhe a mesma pasta `sessions/`: dois sockets na mesma
   // sessão se derrubam em looping (erro 440).

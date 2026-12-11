@@ -213,6 +213,11 @@ O recorte de tempo das imagens e configuravel por loja (`periodoCaptura`):
   pareamento de vez (so o QR resolve). Duas protecoes existem para isso:
   `sessions/.restauracao.lock` (o segundo processo sobe sem reabrir as sessoes)
   e a variavel `WHATSAPP_RESTAURAR_SESSOES=false`.
+- Se o deploy substitui a pasta da aplicação, defina `WHATSAPP_SESSOES_DIR`
+  como o caminho absoluto de um volume persistente. Para reaproveitar um
+  pareamento existente, mova a pasta completa da sessão da loja para esse
+  volume com o backend parado. A pasta contém credenciais e deve ficar
+  acessível somente ao usuário que executa o backend.
 - Auditoria cancelada nao dispara envio.
 - Falha no compartilhamento nunca marca o upload da planilha como erro.
 

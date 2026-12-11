@@ -100,7 +100,12 @@ export async function garantirSessao(lojaId, { forcarNovoQr = false } = {}) {
     return sessao;
   }
 
-  if (sessao.conectado) return sessao;
+  if (
+    sessao.conectado ||
+    (sessao.temSessaoSalva && sessao.getStatus().status === STATUS_CONEXAO.CONECTANDO)
+  ) {
+    return sessao;
+  }
 
   await sessao.reiniciar();
   return sessao;
@@ -236,10 +241,9 @@ export async function restaurarSessoes() {
 
   let restauradas = 0;
   for (const lojaId of pastas) {
+    if (sessoes.has(lojaId)) continue;
     try {
-      const sessao = new WhatsappLojaService(lojaId);
-      sessoes.set(lojaId, sessao);
-      await sessao.initialize();
+      await garantirSessao(lojaId);
       restauradas++;
     } catch (err) {
       console.warn(
